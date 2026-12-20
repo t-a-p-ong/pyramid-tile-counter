@@ -90,6 +90,21 @@ def random_maze(seed: int) -> Image.Image:
     return Image.fromarray(np.clip(image.astype(int) + noise, 0, 255).astype(np.uint8))
 
 
+def add_glow(image: Image.Image, seed: int) -> Image.Image:
+    """Large soft light circles like the game's glow: walls under them turn dark gray."""
+    rng = np.random.default_rng(seed)
+    pixels = np.array(image.convert("RGB")).astype(float)
+    height, width = pixels.shape[:2]
+    yy, xx = np.mgrid[0:height, 0:width]
+    light = np.zeros((height, width))
+    for _ in range(3):
+        cx, cy = rng.uniform(0.25, 0.75) * width, rng.uniform(0.25, 0.75) * height
+        radius = rng.uniform(0.3, 0.45) * min(width, height)
+        light = np.maximum(light, np.clip(1.2 - np.hypot(xx - cx, yy - cy) / radius, 0, 1))
+    pixels += light[..., None] * 20
+    return Image.fromarray(np.clip(pixels, 0, 255).round().astype(np.uint8))
+
+
 def variants():
     with Image.open(SAMPLE) as source:
         sample = source.convert("RGB")
@@ -115,6 +130,8 @@ def variants():
     yield "black image", Image.new("RGB", (120, 90), "black")
     for seed in range(40):
         yield f"random maze {seed}", random_maze(seed)
+    for seed in range(10):
+        yield f"random maze {seed} with glow", add_glow(random_maze(seed), seed)
 
 
 class SwiftMatchesPython(unittest.TestCase):

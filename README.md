@@ -56,7 +56,7 @@ Needs numpy and Pillow, and Xcode or the Command Line Tools.
 python3 -m unittest discover -s tests -v
 ```
 
-`tests/test_swift_port.py` builds the Swift tile counter and checks that it gives exactly the same result as `uzone_map.py` (same tiles, same depths, same pixels) on 51 maps: the example map resized, rotated, mirrored, saved as JPEG and placed inside a game screenshot, plus 40 random mazes.
+`tests/test_swift_port.py` builds the Swift tile counter and checks that it gives exactly the same result as `uzone_map.py` (same tiles, same depths, same pixels) on 61 maps: the example map resized, rotated, mirrored, saved as JPEG and placed inside a game screenshot, plus 40 random mazes and 10 with a large glow.
 
 ## Python command line
 

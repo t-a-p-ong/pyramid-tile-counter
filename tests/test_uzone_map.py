@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import uzone_map as u  # noqa: E402
 
 
@@ -156,6 +157,16 @@ class ImageTests(unittest.TestCase):
                 frame.paste(u.PALETTE[0], (x, frame.height - 70, x + 50, frame.height - 20))
             framed = u.analyze(frame)
         self.assertEqual(plain["summary"]["counts"], framed["summary"]["counts"])
+
+    def test_glow_over_the_map_does_not_crop_it(self):
+        # A large glow makes the walls under it dark gray instead of black.
+        from test_swift_port import add_glow, random_maze
+        for seed in range(10):
+            plain = random_maze(seed)
+            glowing = add_glow(plain, seed)
+            with self.subTest(seed=seed):
+                self.assertEqual(u.map_region(np.array(glowing)), (0, 0, plain.width, plain.height))
+                self.assertEqual(u.analyze(glowing)["summary"]["counts"], u.analyze(plain)["summary"]["counts"])
 
     def test_cli_reads_stdin_and_writes_nothing(self):
         if not self.sample.exists():

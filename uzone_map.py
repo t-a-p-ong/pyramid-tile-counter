@@ -253,16 +253,20 @@ MARGIN = 10
 def map_region(rgb: np.ndarray) -> tuple[int, int, int, int]:
     """Box (x0, y0, x1, y1) of the black map panel inside a full game screenshot.
 
-    The maze walls and background are one large connected near-black area. Game
-    UI around it (buttons, chat, item bar) sits on a lighter background.
+    The maze walls, background and colored corridors are one large connected
+    area. Game UI around it (buttons, chat, item bar) sits on a lighter background.
     """
     step = max(1, min(rgb.shape[:2]) // 200)
-    brightness = rgb[::step, ::step].astype(np.int32).sum(axis=2)
+    small = rgb[::step, ::step].astype(np.int32)
+    brightness = small.sum(axis=2)
     # The map's own black is the most common very dark color. Game backgrounds
     # and shadows around the map are a little lighter than it.
     values, counts = np.unique(brightness[brightness < 40], return_counts=True)
     black = int(values[counts.argmax()]) if len(values) else 0
-    dark = brightness <= black + MARGIN
+    # Corridors count too: a large glow on the map makes the walls under it
+    # lighter than black, and the corridors still join those walls to the map.
+    corridor = (small.max(axis=2) > 85) & (brightness > 270)
+    dark = (brightness <= black + MARGIN) | corridor
     height, width = dark.shape
     seen = np.zeros_like(dark)
     areas = []

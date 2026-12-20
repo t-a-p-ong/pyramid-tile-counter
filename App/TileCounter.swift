@@ -382,25 +382,30 @@ enum TileCounter {
     // MARK: - Map panel
 
     /// Box (x0, y0, x1, y1) of the black map panel inside a full game screenshot.
-    /// The maze walls and background are one large connected near-black area.
+    /// The maze walls, background and colored corridors are one large connected area.
     static func mapRegion(_ image: RGBImage) -> (Int, Int, Int, Int) {
         let fullW = image.width, fullH = image.height
         let step = max(1, min(fullW, fullH) / 200)
         let w = (fullW + step - 1) / step, h = (fullH + step - 1) / step
         var brightness = [Int](repeating: 0, count: w * h)
+        var corridor = [Bool](repeating: false, count: w * h)
         var histogram = [Int](repeating: 0, count: 40)
         for y in 0..<h {
             for x in 0..<w {
                 let p = ((y * step) * fullW + x * step) * 3
-                let value = Int(image.pixels[p]) + Int(image.pixels[p + 1]) + Int(image.pixels[p + 2])
+                let r = Int(image.pixels[p]), g = Int(image.pixels[p + 1]), b = Int(image.pixels[p + 2])
+                let value = r + g + b
                 brightness[y * w + x] = value
+                corridor[y * w + x] = max(r, g, b) > 85 && value > 270
                 if value < 40 { histogram[value] += 1 }
             }
         }
         // The map's own black is the most common very dark color.
         var black = 0
         if let top = histogram.max(), top > 0 { black = histogram.firstIndex(of: top)! }
-        let dark = brightness.map { $0 <= black + 10 }
+        // Corridors count too: a large glow on the map makes the walls under it
+        // lighter than black, and the corridors still join those walls to the map.
+        let dark = (0..<(w * h)).map { brightness[$0] <= black + 10 || corridor[$0] }
         var seen = [Bool](repeating: false, count: w * h)
         var areas: [(Int, Int, Int, Int, Int)] = []
         var queue: [Int] = []
