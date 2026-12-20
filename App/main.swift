@@ -90,7 +90,7 @@ final class MapDropView: NSView {
     }
 
     @discardableResult
-    func receive(_ pasteboard: NSPasteboard) -> Bool {
+    func receive(_ pasteboard: NSPasteboard, imageName: String = "Dropped map") -> Bool {
         guard !busy && !importing else { return false }
         do {
             if let url = droppedURL(pasteboard) {
@@ -119,7 +119,7 @@ final class MapDropView: NSView {
                 return true
             }
             if let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff) {
-                onDrop?(data, "Dropped map")
+                onDrop?(data, imageName)
                 return true
             }
         } catch { onError?(error.localizedDescription) }
@@ -174,12 +174,16 @@ final class DragFixture: NSView, NSDraggingSource {
 }
 #endif
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     var window: NSWindow!
     let dropView = MapDropView(frame: .zero)
     let status = NSTextField(labelWithString: "Ready for a map")
     let counts = NSTextField(labelWithString: "d65: 1–4 tiles   •   d70: 5–8   •   d75: 9–12   •   d80: 13+")
     let spinner = NSProgressIndicator()
+    let pasteButton = NSButton(title: "Paste Map", target: nil, action: nil)
+    let copyButton = NSButton(title: "Copy Result", target: nil, action: nil)
+    /// The numbered map on screen, for Copy Result.
+    var resultImage: NSImage?
     var testInput: String?
     var testReport: String?
 
@@ -210,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.contentView = root
         let title = NSTextField(labelWithString: "Pyramid Tile Counter")
         title.font = .systemFont(ofSize: 27, weight: .semibold)
-        let subtitle = NSTextField(labelWithString: "Drag a map into the window. Results are shown here only and are not saved.")
+        let subtitle = NSTextField(labelWithString: "Drag a map into the window, or paste one with ⌘V. Results are not saved.")
         subtitle.textColor = .secondaryLabelColor
         status.font = .systemFont(ofSize: 13, weight: .medium)
         status.lineBreakMode = .byTruncatingMiddle
@@ -221,10 +225,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let statusRow = NSStackView(views: [spinner, status])
         statusRow.spacing = 8
         statusRow.alignment = .centerY
+        pasteButton.target = self
+        pasteButton.action = #selector(pasteMap(_:))
+        pasteButton.toolTip = "Paste a map image from the clipboard (⌘V)"
+        copyButton.target = self
+        copyButton.action = #selector(copyResult(_:))
+        copyButton.toolTip = "Copy the colored, numbered map to the clipboard (⌘C)"
+        copyButton.isEnabled = false
+        let buttons = NSStackView(views: [pasteButton, copyButton])
+        buttons.spacing = 8
         let note = NSTextField(labelWithString: "Tile boundaries are estimated. Straight tiles use rectangular proportions.")
         note.font = .systemFont(ofSize: 11)
         note.textColor = .secondaryLabelColor
-        for view in [title, subtitle, dropView, statusRow, counts, note] {
+        for view in [title, subtitle, dropView, statusRow, buttons, counts, note] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
@@ -237,7 +250,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             dropView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
             dropView.topAnchor.constraint(equalTo: subtitle.bottomAnchor, constant: 20),
             statusRow.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-            statusRow.trailingAnchor.constraint(lessThanOrEqualTo: dropView.trailingAnchor),
+            statusRow.trailingAnchor.constraint(lessThanOrEqualTo: buttons.leadingAnchor, constant: -12),
+            buttons.trailingAnchor.constraint(equalTo: dropView.trailingAnchor),
+            buttons.topAnchor.constraint(equalTo: dropView.bottomAnchor, constant: 12),
             statusRow.topAnchor.constraint(equalTo: dropView.bottomAnchor, constant: 15),
             statusRow.heightAnchor.constraint(equalToConstant: 20),
             dropView.heightAnchor.constraint(greaterThanOrEqualToConstant: 280),
@@ -283,9 +298,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if window == nil { DispatchQueue.main.async(execute: open) } else { open() }
     }
 
+    /// Paste a map image (or an image file copied in Finder) from the clipboard.
+    @objc func pasteMap(_ sender: Any?) {
+        guard !dropView.busy else { return }
+        let pasteboard = NSPasteboard.general
+        if dropView.receive(pasteboard, imageName: "Pasted map") { return }
+        // Other image types (for example JPEG from some apps): let AppKit read them.
+        if let image = NSImage(pasteboard: pasteboard), let tiff = image.tiffRepresentation {
+            process(tiff, name: "Pasted map")
+            return
+        }
+        status.stringValue = "The clipboard has no image. Copy a map image first, then paste it."
+    }
+
+    /// Copy the colored, numbered map as an image, ready to paste into a chat or document.
+    @objc func copyResult(_ sender: Any?) {
+        guard let image = resultImage, let rep = image.representations.first as? NSBitmapImageRep,
+              let png = rep.representation(using: .png, properties: [:]) else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.declareTypes([.png, .tiff], owner: nil)
+        pasteboard.setData(png, forType: .png)
+        if let tiff = image.tiffRepresentation { pasteboard.setData(tiff, forType: .tiff) }
+        status.stringValue = "Result copied. Paste it with ⌘V in another app."
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(copyResult(_:)) { return resultImage != nil }
+        if menuItem.action == #selector(pasteMap(_:)) { return !dropView.busy }
+        return true
+    }
+
     func process(_ input: Data, name: String) {
         guard !dropView.busy else { return }
         dropView.busy = true
+        pasteButton.isEnabled = false
         spinner.startAnimation(nil)
         status.stringValue = "Processing \(name)…"
         counts.stringValue = "Finding corridors and rectangular tiles…"
@@ -307,10 +354,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dropView.hint.isHidden = true
         dropView.needsDisplay = true
         dropView.busy = false
+        pasteButton.isEnabled = true
+        resultImage = image
+        copyButton.isEnabled = true
         spinner.stopAnimation(nil)
         let total = summary["total_pink_tiles"] as? Int ?? 0
         let values = summary["counts"] as? [String: Int] ?? [:]
-        status.stringValue = "\(name) — \(total) estimated pink tiles. Drop another map to continue."
+        status.stringValue = "\(name) — \(total) estimated pink tiles. Drop or paste another map to continue."
         counts.stringValue = ["d65", "d70", "d75", "d80"].map { "\($0): \(values[$0] ?? 0)" }.joined(separator: "     •     ")
         let unreachable = values["unreachable"] ?? 0
         if unreachable > 0 { counts.stringValue += "     •     Unreachable: \(unreachable)" }
@@ -319,8 +369,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func fail(_ message: String) {
         dropView.busy = false
+        pasteButton.isEnabled = true
         spinner.stopAnimation(nil)
-        status.stringValue = "Could not process that image. Drop another map to try again."
+        status.stringValue = "Could not process that image. Drop or paste another map to try again."
         counts.stringValue = "Use a clear map with colored corridors and dark walls."
         writeTestReport(["ok": false, "error": message])
         if testReport == nil {
@@ -349,5 +400,11 @@ menu.addItem(appMenuItem)
 let appMenu = NSMenu()
 appMenu.addItem(withTitle: "Quit Pyramid Tile Counter", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 appMenuItem.submenu = appMenu
+let editMenuItem = NSMenuItem()
+menu.addItem(editMenuItem)
+let editMenu = NSMenu(title: "Edit")
+editMenu.addItem(withTitle: "Paste Map", action: #selector(AppDelegate.pasteMap(_:)), keyEquivalent: "v").target = delegate
+editMenu.addItem(withTitle: "Copy Result", action: #selector(AppDelegate.copyResult(_:)), keyEquivalent: "c").target = delegate
+editMenuItem.submenu = editMenu
 app.mainMenu = menu
 app.run()

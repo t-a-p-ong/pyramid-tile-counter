@@ -27,7 +27,9 @@ Tile borders are estimated from the image, so check the numbers on the result.
 
 ## Use
 
-Drag a map image (PNG, JPG, WEBP, BMP or TIFF) into the window. A full game screenshot works too: the app finds the black map panel by itself. Nothing is saved to disk.
+Drag a map image (PNG, JPG, WEBP, BMP or TIFF) into the window, or copy it and click **Paste Map** (⌘V). A screenshot copied to the clipboard (⌃⇧⌘4) or an image file copied in Finder both work. A full game screenshot works too: the app finds the black map panel by itself.
+
+Click **Copy Result** (⌘C) to copy the colored, numbered map as an image, ready to paste into a chat or document. Nothing is saved to disk.
 
 ## Build from source
 
