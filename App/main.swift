@@ -1,7 +1,7 @@
 import AppKit
 
-// Nothing is saved: the dropped image goes to uzone_map.py on standard input,
-// and the colored map and counts come back on standard output as JSON.
+// The app window. The tile counting itself is in TileCounter.swift.
+// Nothing is saved: the dropped image is read in memory and the result is only shown.
 
 final class MapDropView: NSView {
     var onDrop: ((Data, String) -> Void)?
@@ -289,87 +289,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         spinner.startAnimation(nil)
         status.stringValue = "Processing \(name)…"
         counts.stringValue = "Finding corridors and rectangular tiles…"
-        let resources = Bundle.main.resourceURL!
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                guard let python = self.findPython(resources) else {
-                    throw NSError(domain: "Uzone", code: 1, userInfo: [NSLocalizedDescriptionKey:
-                        "Python 3 with numpy and Pillow was not found on this Mac.\n\nInstall them in Terminal with:\npython3 -m pip install numpy Pillow"])
-                }
-                let task = Process()
-                task.executableURL = URL(fileURLWithPath: python)
-                task.arguments = [resources.appendingPathComponent("uzone_map.py").path, "-"]
-                var environment = ProcessInfo.processInfo.environment
-                environment["PYTHONDONTWRITEBYTECODE"] = "1"
-                task.environment = environment
-                let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
-                task.standardInput = stdin
-                task.standardOutput = stdout
-                task.standardError = stderr
-                try task.run()
-                // Feed the image and drain both outputs at once so no pipe fills up.
-                let group = DispatchGroup()
-                var log = Data()
-                DispatchQueue.global().async(group: group) {
-                    // The throwing write returns an error instead of crashing
-                    // when Python exits before it has read the whole image.
-                    try? stdin.fileHandleForWriting.write(contentsOf: input)
-                    try? stdin.fileHandleForWriting.close()
-                }
-                DispatchQueue.global().async(group: group) {
-                    log = stderr.fileHandleForReading.readDataToEndOfFile()
-                }
-                let output = stdout.fileHandleForReading.readDataToEndOfFile()
-                group.wait()
-                task.waitUntilExit()
-                guard task.terminationStatus == 0 else {
-                    throw NSError(domain: "Uzone", code: Int(task.terminationStatus),
-                                  userInfo: [NSLocalizedDescriptionKey: String(decoding: log, as: UTF8.self)])
-                }
-                let result = try JSONSerialization.jsonObject(with: output) as? [String: Any] ?? [:]
-                guard let summary = result["summary"] as? [String: Any],
-                      let encoded = result["image"] as? String,
-                      let png = Data(base64Encoded: encoded),
-                      let image = NSImage(data: png) else {
-                    throw NSError(domain: "Uzone", code: 2, userInfo: [NSLocalizedDescriptionKey:
-                        "The map was processed, but the result could not be read."])
-                }
-                DispatchQueue.main.async { self.finish(name, image: image, summary: summary) }
+                let result = try autoreleasepool { try TileCounter.analyze(TileCounter.load(input)) }
+                let image = TileCounter.numberedImage(result)
+                DispatchQueue.main.async { self.finish(name, image: image, summary: result.summary) }
             } catch {
                 DispatchQueue.main.async { self.fail(error.localizedDescription) }
             }
         }
-    }
-
-    private var python: String?
-
-    /// The first Python 3 that can import numpy and Pillow: the one in runtime.json
-    /// (the Python that built the app), then the usual install places.
-    func findPython(_ resources: URL) -> String? {
-        if let python = python { return python }
-        var candidates: [String] = []
-        if let data = try? Data(contentsOf: resources.appendingPathComponent("runtime.json")),
-           let config = (try? JSONSerialization.jsonObject(with: data)) as? [String: String],
-           let configured = config["python"] {
-            candidates.append(configured)
-        }
-        candidates += ["/opt/homebrew/bin/python3", "/usr/local/bin/python3",
-                       "/Library/Frameworks/Python.framework/Versions/Current/bin/python3",
-                       "/usr/bin/python3"]
-        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
-            let check = Process()
-            check.executableURL = URL(fileURLWithPath: path)
-            check.arguments = ["-c", "import numpy, PIL"]
-            check.standardOutput = FileHandle.nullDevice
-            check.standardError = FileHandle.nullDevice
-            guard (try? check.run()) != nil else { continue }
-            check.waitUntilExit()
-            if check.terminationStatus == 0 {
-                python = path
-                return path
-            }
-        }
-        return nil
     }
 
     func finish(_ name: String, image: NSImage, summary: [String: Any]) {
@@ -411,8 +339,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { return true }
 }
 
-// Writing to a pipe whose reader has exited must not kill the app.
-signal(SIGPIPE, SIG_IGN)
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let delegate = AppDelegate()

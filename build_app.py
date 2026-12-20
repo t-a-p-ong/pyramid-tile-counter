@@ -1,18 +1,16 @@
 """Build "Pyramid Tile Counter.app" into build/ with Apple's Swift compiler (needs Xcode
-or the Command Line Tools). Run it with the Python that has numpy and Pillow:
+or the Command Line Tools). The app has no other dependencies.
 
     python3 build_app.py
 """
-import json
 import os
 import plistlib
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
-VERSION = "2.1"
+VERSION = "3.0"
 
 source = Path(__file__).resolve().parent
 app = source / "build" / "Pyramid Tile Counter.app"
@@ -23,10 +21,7 @@ resources = contents / "Resources"
 macos = contents / "MacOS"
 resources.mkdir(parents=True)
 macos.mkdir()
-shutil.copy2(source / "uzone_map.py", resources / "uzone_map.py")
 shutil.copy2(source / "AppIcon.icns", resources / "AppIcon.icns")
-# The app tries this Python first, then the usual install places.
-(resources / "runtime.json").write_text(json.dumps({"python": sys.executable}, indent=2) + "\n")
 with (contents / "Info.plist").open("wb") as handle:
     plistlib.dump({
         "CFBundleExecutable": "UzoneMap",
@@ -57,7 +52,8 @@ with tempfile.TemporaryDirectory() as work:
         subprocess.run(["xcrun", "swiftc", "-swift-version", "5", "-O",
                         "-target", f"{arch}-apple-macos13.0",
                         "-module-cache-path", str(cache), "-framework", "AppKit",
-                        str(source / "UzoneMap.swift"), "-o", str(out)],
+                        str(source / "App" / "main.swift"), str(source / "App" / "TileCounter.swift"),
+                        "-o", str(out)],
                        check=True, env=environment)
         slices.append(str(out))
     subprocess.run(["lipo", "-create", *slices, "-output", str(macos / "UzoneMap")], check=True)
