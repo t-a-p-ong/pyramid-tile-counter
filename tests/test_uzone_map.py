@@ -93,6 +93,25 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(len(graph[10, 12]), 0)
         self.assertEqual(len(graph[34, 12]), 0)
 
+    def test_graph_passes_a_player_dot_but_not_a_wall(self):
+        # The dot's dark outline covers the middle of the floor; the lower part stays open.
+        def linked(walk):
+            graph = u.corridor_graph(walk, [10, 28], [12], width=9)
+            seen, todo = {(10, 12)}, [(10, 12)]
+            while todo:
+                for q in graph.get(todo.pop(), set()) - seen:
+                    seen.add(q)
+                    todo.append(q)
+            return (28, 12) in seen
+        walk = np.zeros((25, 40), dtype=bool)
+        walk[8:17, 6:33] = True
+        for left in (17, 26):  # between two tiles, and on a tile center
+            dotted = walk.copy()
+            dotted[8:13, left:left + 4] = False
+            self.assertTrue(linked(dotted), f"dot at {left}")
+        walk[8:17, 15:24] = False
+        self.assertFalse(linked(walk))
+
     def test_default_palette_excludes_salmon_shading(self):
         rgb = np.array([[u.PALETTE[0], u.PALETTE[2], (207, 151, 146), u.PALETTE[3]]], dtype=np.uint8)
         _, pink, _, _ = u.masks(rgb, u.PALETTE[0], u.PALETTE[1])

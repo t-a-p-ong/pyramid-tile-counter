@@ -105,6 +105,18 @@ def add_glow(image: Image.Image, seed: int) -> Image.Image:
     return Image.fromarray(np.clip(pixels, 0, 255).round().astype(np.uint8))
 
 
+def add_dot(image: Image.Image, seed: int) -> Image.Image:
+    """A yellow player dot with a dark outline, placed somewhere on the corridors."""
+    pixels = np.array(image.convert("RGB"))
+    floor = np.argwhere(pixels.max(axis=2) > 85)
+    cy, cx = floor[random.Random(seed).randrange(len(floor))]
+    yy, xx = np.mgrid[0:pixels.shape[0], 0:pixels.shape[1]]
+    distance = np.hypot(xx - cx, yy - cy)
+    pixels[distance <= 5] = (70, 62, 30)
+    pixels[distance <= 3] = (222, 200, 84)
+    return Image.fromarray(pixels)
+
+
 def variants():
     with Image.open(SAMPLE) as source:
         sample = source.convert("RGB")
@@ -132,6 +144,8 @@ def variants():
         yield f"random maze {seed}", random_maze(seed)
     for seed in range(10):
         yield f"random maze {seed} with glow", add_glow(random_maze(seed), seed)
+    for seed in range(20):
+        yield f"random maze {seed} with player dot", add_dot(random_maze(seed), seed)
 
 
 class SwiftMatchesPython(unittest.TestCase):

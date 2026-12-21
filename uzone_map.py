@@ -133,14 +133,22 @@ def corridor_graph(walk: np.ndarray, xs: list[int], ys: list[int],
                    width: float) -> dict[Point, set[Point]]:
     """Trace centerlines only along connected, visible, orthogonal corridors."""
     height, image_width = walk.shape
-    nodes = set()
-    for y in ys:
-        for x in xs:
-            if 1 <= x < image_width - 1 and 1 <= y < height - 1:
-                if walk[y - 1:y + 2, x - 1:x + 2].mean() >= 0.6:
-                    nodes.add((x, y))
+    side = int(width * 0.3)
+
+    def open_spot(x: int, y: int) -> bool:
+        return (1 <= x < image_width - 1 and 1 <= y < height - 1
+                and walk[y - 1:y + 2, x - 1:x + 2].mean() >= 0.6)
+
+    # Look around the center too: an icon (like the player dot) can cover it.
+    nodes = {(x, y) for y in ys for x in xs
+             if 0 <= x < image_width and 0 <= y < height
+             and any(open_spot(x + dx, y + dy)
+                     for dy in range(-side, side + 1) for dx in range(-side, side + 1))}
     graph: dict[Point, set[Point]] = {p: set() for p in nodes}
     max_gap = int(width * 0.4)
+
+    def floor(x: int, y: int) -> bool:
+        return 0 <= x < image_width and 0 <= y < height and bool(walk[y, x])
 
     def join(points: list[Point]) -> None:
         for a, b in zip(points, points[1:]):
@@ -164,12 +172,16 @@ def corridor_graph(walk: np.ndarray, xs: list[int], ys: list[int],
                 points = [(x + k * dx, y + k * dy) for k in range(length + 1)]
                 # A wall (about one corridor width thick) blocks the connection.
                 # Short gaps are player names or icons drawn over the floor.
-                gap = longest = 0
-                for px, py in points:
-                    gap = 0 if walk[py, px] else gap + 1
-                    longest = max(longest, gap)
-                if longest <= max_gap:
-                    join(points)
+                # An icon (like the player dot) can cover the middle of the floor,
+                # so one open line beside the middle is enough. A wall blocks all.
+                for offset in range(-side, side + 1):
+                    gap = longest = 0
+                    for px, py in points:
+                        gap = 0 if floor(px + offset * dy, py + offset * dx) else gap + 1
+                        longest = max(longest, gap)
+                    if longest <= max_gap:
+                        join(points)
+                        break
     # Include the half-width of floor beyond a dead-end center.
     for p in list(graph):
         if len(graph[p]) != 1:

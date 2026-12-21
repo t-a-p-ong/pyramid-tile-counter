@@ -260,12 +260,21 @@ enum TileCounter {
     /// Points are pixel indices (y * width + x).
     static func corridorGraph(_ walk: [Bool], width imageWidth: Int, height: Int,
                               xs: [Int], ys: [Int], corridor: Double) -> [Int: Set<Int>] {
+        let side = Int(corridor * 0.3)
+        func openSpot(_ x: Int, _ y: Int) -> Bool {
+            guard 1 <= x, x < imageWidth - 1, 1 <= y, y < height - 1 else { return false }
+            var on = 0
+            for dy in -1...1 { for dx in -1...1 where walk[(y + dy) * imageWidth + x + dx] { on += 1 } }
+            return Double(on) / 9 >= 0.6
+        }
+        // Look around the center too: an icon (like the player dot) can cover it.
         var nodes = Set<Int>()
-        for y in ys {
-            for x in xs where 1 <= x && x < imageWidth - 1 && 1 <= y && y < height - 1 {
-                var on = 0
-                for dy in -1...1 { for dx in -1...1 where walk[(y + dy) * imageWidth + x + dx] { on += 1 } }
-                if Double(on) / 9 >= 0.6 { nodes.insert(y * imageWidth + x) }
+        for y in ys where 0 <= y && y < height {
+            for x in xs where 0 <= x && x < imageWidth {
+                let open = (-side...side).contains { dy in
+                    (-side...side).contains { dx in openSpot(x + dx, y + dy) }
+                }
+                if open { nodes.insert(y * imageWidth + x) }
             }
         }
         var graph: [Int: Set<Int>] = [:]
@@ -277,6 +286,9 @@ enum TileCounter {
             }
         }
         let maxGap = Int(corridor * 0.4)
+        func floor(_ x: Int, _ y: Int) -> Bool {
+            x >= 0 && x < imageWidth && y >= 0 && y < height && walk[y * imageWidth + x]
+        }
         for (j, y) in ys.enumerated() {
             for (i, x) in xs.enumerated() where nodes.contains(y * imageWidth + x) {
                 var ends: [(Int, Int)] = []
@@ -289,12 +301,17 @@ enum TileCounter {
                     let points = (0...length).map { (y + $0 * dy) * imageWidth + x + $0 * dx }
                     // A wall (about one corridor width thick) blocks the connection.
                     // Short gaps are player names or icons drawn over the floor.
-                    var gap = 0, longest = 0
-                    for p in points {
-                        gap = walk[p] ? 0 : gap + 1
-                        longest = max(longest, gap)
+                    // An icon (like the player dot) can cover the middle of the floor,
+                    // so one open line beside the middle is enough. A wall blocks all.
+                    let open = (-side...side).contains { offset in
+                        var gap = 0, longest = 0
+                        for k in 0...length {
+                            gap = floor(x + k * dx + offset * dy, y + k * dy + offset * dx) ? 0 : gap + 1
+                            longest = max(longest, gap)
+                        }
+                        return longest <= maxGap
                     }
-                    if longest <= maxGap { join(points) }
+                    if open { join(points) }
                 }
             }
         }

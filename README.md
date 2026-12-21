@@ -18,7 +18,7 @@ Each pink tile gets a number (its distance in tiles to light blue) and a color:
 | Red | d80 | 13+ tiles |
 | Gray | unreachable | no route |
 
-Tile borders are estimated from the image, so check the numbers on the result.
+Tile borders are estimated from the image, so check the numbers on the result. A player dot on the map does not block the route, but if it covers the middle of a pink tile, that one tile can be missed.
 
 ## Install
 
@@ -58,7 +58,7 @@ Needs numpy and Pillow, and Xcode or the Command Line Tools.
 python3 -m unittest discover -s tests -v
 ```
 
-`tests/test_swift_port.py` builds the Swift tile counter and checks that it gives exactly the same result as `uzone_map.py` (same tiles, same depths, same pixels) on 61 maps: the example map resized, rotated, mirrored, saved as JPEG and placed inside a game screenshot, plus 40 random mazes and 10 with a large glow.
+`tests/test_swift_port.py` builds the Swift tile counter and checks that it gives exactly the same result as `uzone_map.py` (same tiles, same depths, same pixels) on 81 maps: the example map resized, rotated, mirrored, saved as JPEG and placed inside a game screenshot, plus 40 random mazes, 10 with a large glow and 20 with a player dot.
 
 ## Python command line
 
