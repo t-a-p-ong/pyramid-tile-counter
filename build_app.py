@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-VERSION = "3.3"
+VERSION = "3.4"
 
 source = Path(__file__).resolve().parent
 app = source / "build" / "Pyramid Tile Counter.app"

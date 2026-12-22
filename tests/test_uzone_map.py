@@ -112,6 +112,18 @@ class RouteTests(unittest.TestCase):
         walk[8:17, 15:24] = False
         self.assertFalse(linked(walk))
 
+    def test_graph_does_not_cross_a_wall_under_a_name(self):
+        # Letters over the wall look like floor, but they are not a corridor color.
+        walk = np.ones((25, 45), dtype=bool)
+        colored = walk.copy()
+        colored[:, 17:28] = False
+        graph = u.corridor_graph(walk, [10, 34], [12], width=12, colored=colored)
+        self.assertEqual((len(graph[10, 12]), len(graph[34, 12])), (0, 0))
+        # The same letters over a passage leave some of its floor visible.
+        colored[6:8, :] = True
+        graph = u.corridor_graph(walk, [10, 34], [12], width=12, colored=colored)
+        self.assertIn((22, 12), graph)
+
     def test_default_palette_excludes_salmon_shading(self):
         rgb = np.array([[u.PALETTE[0], u.PALETTE[2], (207, 151, 146), u.PALETTE[3]]], dtype=np.uint8)
         _, pink, _, _ = u.masks(rgb, u.PALETTE[0], u.PALETTE[1])

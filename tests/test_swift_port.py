@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -117,6 +117,16 @@ def add_dot(image: Image.Image, seed: int) -> Image.Image:
     return Image.fromarray(pixels)
 
 
+def add_name(image: Image.Image, seed: int) -> Image.Image:
+    """A player name with a dark outline, drawn over the corridors and walls."""
+    rng = random.Random(seed)
+    named = image.convert("RGB")
+    x, y = rng.uniform(0.2, 0.8) * image.width, rng.uniform(0.1, 0.9) * image.height
+    ImageDraw.Draw(named).text((int(x), int(y)), "PlayerName2000", anchor="mm", fill=(72, 176, 176),
+                               font=ImageFont.load_default(size=22), stroke_width=1, stroke_fill=(16, 32, 32))
+    return named
+
+
 def variants():
     with Image.open(SAMPLE) as source:
         sample = source.convert("RGB")
@@ -146,6 +156,8 @@ def variants():
         yield f"random maze {seed} with glow", add_glow(random_maze(seed), seed)
     for seed in range(20):
         yield f"random maze {seed} with player dot", add_dot(random_maze(seed), seed)
+    for seed in range(20):
+        yield f"random maze {seed} with player name", add_name(random_maze(seed), seed)
 
 
 class SwiftMatchesPython(unittest.TestCase):

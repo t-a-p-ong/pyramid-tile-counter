@@ -147,6 +147,20 @@ enum TileCounter {
         return (walk, pinkMask, blueMask)
     }
 
+    /// Pixels close to a corridor color. Player names are bright too, but not these colors.
+    static func mapColored(_ image: RGBImage, pink: RGB, blue: RGB) -> [Bool] {
+        let colors = [pink, blue] + palette[2...]
+        return image.pixels.withUnsafeBufferPointer { p in
+            (0..<image.width * image.height).map { i in
+                let r = Int(p[i * 3]), g = Int(p[i * 3 + 1]), b = Int(p[i * 3 + 2])
+                return colors.contains { color in
+                    let dr = r - color.0, dg = g - color.1, db = b - color.2
+                    return dr * dr + dg * dg + db * db <= 2025
+                }
+            }
+        }
+    }
+
     /// Discard tiny color-blending artifacts, not whole corridor-sized patches.
     static func removeSpecks(_ mask: [Bool], width: Int, height: Int, minimumArea: Double) -> [Bool] {
         var cleaned = [Bool](repeating: false, count: mask.count)
@@ -257,8 +271,8 @@ enum TileCounter {
     }
 
     /// Trace centerlines only along connected, visible, orthogonal corridors.
-    /// Points are pixel indices (y * width + x).
-    static func corridorGraph(_ walk: [Bool], width imageWidth: Int, height: Int,
+    /// Points are pixel indices (y * width + x). colored: pixels in a corridor color.
+    static func corridorGraph(_ walk: [Bool], colored: [Bool], width imageWidth: Int, height: Int,
                               xs: [Int], ys: [Int], corridor: Double) -> [Int: Set<Int>] {
         let side = Int(corridor * 0.3)
         func openSpot(_ x: Int, _ y: Int) -> Bool {
@@ -289,12 +303,27 @@ enum TileCounter {
         func floor(_ x: Int, _ y: Int) -> Bool {
             x >= 0 && x < imageWidth && y >= 0 && y < height && walk[y * imageWidth + x]
         }
+        let along = Int(corridor * 0.35), across = Int(corridor * 0.5)
+        func showsFloor(_ x: Int, _ y: Int, _ ex: Int, _ ey: Int) -> Bool {
+            // A player name can cross the wall between two cells, and its letters look
+            // like floor. A real passage also shows some corridor color around them.
+            let cx = (x + ex) / 2, cy = (y + ey) / 2
+            let rx = y == ey ? along : across, ry = y == ey ? across : along
+            var on = 0, size = 0
+            for py in max(0, cy - ry)..<min(height, cy + ry + 1) {
+                for px in max(0, cx - rx)..<min(imageWidth, cx + rx + 1) {
+                    size += 1
+                    if colored[py * imageWidth + px] { on += 1 }
+                }
+            }
+            return Double(on) >= Double(size) * 0.08
+        }
         for (j, y) in ys.enumerated() {
             for (i, x) in xs.enumerated() where nodes.contains(y * imageWidth + x) {
                 var ends: [(Int, Int)] = []
                 if i + 1 < xs.count { ends.append((xs[i + 1], y)) }
                 if j + 1 < ys.count { ends.append((x, ys[j + 1])) }
-                for (ex, ey) in ends where nodes.contains(ey * imageWidth + ex) {
+                for (ex, ey) in ends where nodes.contains(ey * imageWidth + ex) && showsFloor(x, y, ex, ey) {
                     let dx = ex != x ? 1 : 0, dy = ey != y ? 1 : 0
                     let length = max(ex - x, ey - y)
                     guard length >= 0 else { continue }
@@ -511,7 +540,7 @@ enum TileCounter {
         let rawPink = pinkMask.reduce(0) { $0 + ($1 ? 1 : 0) }
         pinkMask = removeSpecks(pinkMask, width: width, height: height, minimumArea: corridor * corridor * 0.2)
         blueMask = removeSpecks(blueMask, width: width, height: height, minimumArea: corridor * corridor * 0.2)
-        let graph = corridorGraph(walk, width: width, height: height, xs: xs, ys: ys, corridor: corridor)
+        let graph = corridorGraph(walk, colored: mapColored(image, pink: pink, blue: blue), width: width, height: height, xs: xs, ys: ys, corridor: corridor)
         guard !graph.isEmpty else { throw TileCounterError("No corridor centerlines found. Check the map.") }
         let (tileMap, tiles) = try partitionTiles(graph, pink: pinkMask, blue: blueMask, floor: walk,
                                                   width: width, height: height, xs: xs, ys: ys)

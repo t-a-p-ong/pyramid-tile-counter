@@ -64,6 +64,13 @@ def masks(rgb: np.ndarray, pink: tuple, blue: tuple) -> tuple:
     return walk, pink_mask, blue_mask, kind
 
 
+def map_colored(rgb: np.ndarray, pink: tuple, blue: tuple) -> np.ndarray:
+    """Pixels close to a corridor color. Player names are bright too, but not these colors."""
+    palette = np.array([pink, blue, *PALETTE[2:]], dtype=np.int32)
+    distances = ((rgb.astype(np.int32)[:, :, None, :] - palette) ** 2).sum(axis=3)
+    return distances.min(axis=2) <= 45 ** 2
+
+
 def runs(row: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     edges = np.diff(np.r_[False, row, False].astype(np.int8))
     return np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
@@ -129,9 +136,14 @@ def detect_axis(rows: np.ndarray) -> tuple[list[int], float]:
     return [int(round(origin + i * pitch)) for i in range(count)], float(pitch)
 
 
-def corridor_graph(walk: np.ndarray, xs: list[int], ys: list[int],
-                   width: float) -> dict[Point, set[Point]]:
-    """Trace centerlines only along connected, visible, orthogonal corridors."""
+def corridor_graph(walk: np.ndarray, xs: list[int], ys: list[int], width: float,
+                   colored: np.ndarray | None = None) -> dict[Point, set[Point]]:
+    """Trace centerlines only along connected, visible, orthogonal corridors.
+
+    colored: pixels in a corridor color (see map_colored).
+    """
+    if colored is None:
+        colored = walk
     height, image_width = walk.shape
     side = int(width * 0.3)
 
@@ -150,6 +162,16 @@ def corridor_graph(walk: np.ndarray, xs: list[int], ys: list[int],
     def floor(x: int, y: int) -> bool:
         return 0 <= x < image_width and 0 <= y < height and bool(walk[y, x])
 
+    along, across = int(width * 0.35), int(width * 0.5)
+
+    def shows_floor(a: Point, b: Point) -> bool:
+        # A player name can cross the wall between two cells, and its letters look
+        # like floor. A real passage also shows some corridor color around them.
+        cx, cy = (a[0] + b[0]) // 2, (a[1] + b[1]) // 2
+        rx, ry = (along, across) if a[1] == b[1] else (across, along)
+        middle = colored[max(0, cy - ry):cy + ry + 1, max(0, cx - rx):cx + rx + 1]
+        return int(middle.sum()) >= middle.size * 0.08
+
     def join(points: list[Point]) -> None:
         for a, b in zip(points, points[1:]):
             graph.setdefault(a, set()).add(b)
@@ -165,7 +187,7 @@ def corridor_graph(walk: np.ndarray, xs: list[int], ys: list[int],
             if j + 1 < len(ys):
                 candidates.append((x, ys[j + 1]))
             for end in candidates:
-                if end not in nodes:
+                if end not in nodes or not shows_floor((x, y), end):
                     continue
                 dx, dy = int(end[0] != x), int(end[1] != y)
                 length = max(end[0] - x, end[1] - y)
@@ -358,7 +380,7 @@ def analyze(image: Image.Image, *, pink=PALETTE[0], blue=PALETTE[1],
     kind[:] = 0
     kind[pink_mask] = 1
     kind[blue_mask] = 2
-    graph = corridor_graph(walk, xs, ys, width)
+    graph = corridor_graph(walk, xs, ys, width, map_colored(rgb, pink, blue))
     if not graph:
         raise ValueError("No corridor centerlines found. Check the detected grid.")
     tile_map, tiles = partition_tiles(graph, pink_mask, blue_mask, xs, ys, walk)
